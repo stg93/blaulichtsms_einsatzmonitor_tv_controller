@@ -94,3 +94,20 @@ def test_compress_log_without_mail(handler, tmp_path):
     with patch.object(handler.mail_sender, "send_tar_gz_attachment") as send:
         handler._compress_log_send_mail()
     send.assert_not_called()
+
+
+def test_keeps_existing_log_dir(handler):
+    second = TimedRotatingFileSMTPHandler("log/alarmmonitor.log", "config.ini", send_log=False)
+    second.close()
+    assert second.send_log is False
+
+
+def test_do_rollover_compresses_in_background(handler):
+    with (
+        patch("logging.handlers.TimedRotatingFileHandler.doRollover") as rollover,
+        patch("threading.Thread") as thread,
+    ):
+        handler.doRollover()
+    rollover.assert_called_once()
+    thread.assert_called_once_with(target=handler._compress_log_send_mail)
+    thread.return_value.start.assert_called_once()

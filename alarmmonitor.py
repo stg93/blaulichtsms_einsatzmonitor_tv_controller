@@ -4,7 +4,7 @@ from sched import scheduler
 
 from alarmmonitormailsender import AlarmMonitorMailSender
 from blaulichtsmscontroller import BlaulichtSmsController
-from chromiumbrowsercontroller import ChromiumBrowserController
+from chromiumbrowsercontroller import ChromiumBrowserController, PageStatus
 from hdmiceccontroller import AbstractCecController
 
 
@@ -67,13 +67,21 @@ class AlarmMonitor:
 
     def _check_browser_status(self) -> None:
         """Checks if the browser process which is displaying the blaulichtSMS
-        Einsatzmonitor dashboard is still running.
+        Einsatzmonitor dashboard is still running and if the page itself still works.
 
-        If the process is no longer running, it starts a new one with a new session.
+        If the process is no longer running or the page has crashed, it starts a new browser
+        with a new session.
         Sends an email when the browser crashed and another one when it runs again.
         """
-        if not self.browser_controller.is_alive():
-            self.logger.warning("The browser is not running. Starting it.")
+        is_alive = self.browser_controller.is_alive()
+        page_status = self.browser_controller.check_page() if is_alive else PageStatus.CRASHED
+
+        if page_status == PageStatus.CRASHED:
+            if is_alive:
+                self.logger.warning("The dashboard page has crashed. Restarting the browser.")
+                self.browser_controller.terminate()
+            else:
+                self.logger.warning("The browser is not running. Starting it.")
 
             if self._send_errors and not self._is_browser_error:
                 self.mail_sender.send_message(
@@ -83,9 +91,11 @@ class AlarmMonitor:
                 self._is_browser_error = True
 
             session_id = self.blaulichtsms_controller.get_session()
-            self.browser_controller = ChromiumBrowserController(session_id)
+            self.browser_controller = ChromiumBrowserController(
+                session_id, self.browser_controller.dashboard_url
+            )
             self.browser_controller.start()
-        elif self._is_browser_error:
+        elif self._is_browser_error and page_status == PageStatus.OK:
             self.mail_sender.send_message("The browser issue of the AlarmMonitor is resolved.")
             self._is_browser_error = False
 

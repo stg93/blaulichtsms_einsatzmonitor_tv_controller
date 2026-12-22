@@ -127,6 +127,13 @@ class TestStdoutReader:
         assert reader.read_nonblock() == "a\n\nb\n"
         assert reader.read_nonblock() == ""
 
+    def test_read_nonblock_handles_concurrent_read(self):
+        reader = StdoutReader(io.StringIO(""))
+        reader.queue = MagicMock()
+        reader.queue.empty.return_value = False
+        reader.queue.get_nowait.side_effect = ["a", Empty]
+        assert reader.read_nonblock() == "a"
+
 
 class TestLibCecController:
     @pytest.fixture
@@ -188,3 +195,7 @@ class TestLibCecController:
     def test_read_stdout_is_empty_if_not_connected(self, controller):
         controller.cecclient = None
         assert controller.read_stdout() == ""
+
+    def test_wait_to_be_ready_gives_up_without_output(self, controller, caplog):
+        controller.wait_to_be_ready()
+        assert caplog.text.count("haven't received a line from CEC") == 2
