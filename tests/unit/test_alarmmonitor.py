@@ -4,16 +4,20 @@ import pytest
 
 import alarmmonitor
 from alarmmonitor import AlarmMonitor
+from chromiumbrowsercontroller import PageStatus
 
 
 @pytest.fixture
 def parts():
-    return {
+    parts = {
         "blaulichtsms_controller": MagicMock(),
         "hdmi_cec_controller": MagicMock(),
         "browser_controller": MagicMock(),
         "mail_sender": MagicMock(),
     }
+    parts["browser_controller"].check_page.return_value = PageStatus.OK
+    parts["browser_controller"].dashboard_url = "https://example.test"
+    return parts
 
 
 def make_monitor(parts, send_errors=True, send_starts=False) -> AlarmMonitor:
@@ -54,10 +58,11 @@ class TestCheckBrowserStatus:
 
         with patch.object(alarmmonitor, "ChromiumBrowserController") as browser_class:
             browser_class.return_value.is_alive.return_value = False
+            browser_class.return_value.dashboard_url = "https://example.test"
             monitor._check_browser_status()
             monitor._check_browser_status()
 
-        browser_class.assert_called_with("new-token")
+        browser_class.assert_called_with("new-token", "https://example.test")
         assert browser_class.return_value.start.call_count == 2
         parts["mail_sender"].send_message.assert_called_once()
         assert "crashed" in parts["mail_sender"].send_message.call_args.args[0]
@@ -68,10 +73,34 @@ class TestCheckBrowserStatus:
         with patch.object(alarmmonitor, "ChromiumBrowserController") as browser_class:
             monitor._check_browser_status()
             browser_class.return_value.is_alive.return_value = True
+            browser_class.return_value.check_page.return_value = PageStatus.PENDING
+            monitor._check_browser_status()
+            assert parts["mail_sender"].send_message.call_count == 1
+            browser_class.return_value.check_page.return_value = PageStatus.OK
             monitor._check_browser_status()
 
         assert parts["mail_sender"].send_message.call_count == 2
         assert "resolved" in parts["mail_sender"].send_message.call_args.args[0]
+
+    def test_restarts_browser_if_page_crashed(self, parts):
+        old_browser = parts["browser_controller"]
+        old_browser.check_page.return_value = PageStatus.CRASHED
+        monitor = make_monitor(parts)
+        with patch.object(alarmmonitor, "ChromiumBrowserController") as browser_class:
+            monitor._check_browser_status()
+        old_browser.terminate.assert_called_once()
+        browser_class.return_value.start.assert_called_once()
+        assert monitor.browser_controller is browser_class.return_value
+        assert "crashed" in parts["mail_sender"].send_message.call_args.args[0]
+
+    @pytest.mark.parametrize("status", [PageStatus.OK, PageStatus.PENDING])
+    def test_keeps_browser_if_page_did_not_crash(self, parts, status):
+        parts["browser_controller"].check_page.return_value = status
+        monitor = make_monitor(parts)
+        monitor._check_browser_status()
+        assert monitor.browser_controller is parts["browser_controller"]
+        parts["browser_controller"].terminate.assert_not_called()
+        parts["mail_sender"].send_message.assert_not_called()
 
     def test_no_mail_if_errors_are_not_sent(self, parts):
         parts["browser_controller"].is_alive.return_value = False

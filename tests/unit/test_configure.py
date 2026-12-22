@@ -100,6 +100,75 @@ class TestInput:
         configurator._configure_run_user()
         assert configurator.run_user == getpass.getuser()
 
+    def test_run_user_repeats_until_user_exists(self, configurator, inputs):
+        inputs("unknown", "pi")
+        with patch.object(configurator, "_is_valid_system_user", side_effect=[False, True]):
+            configurator._configure_run_user()
+        assert configurator.run_user == "pi"
+
+    def test_hdmi_on_time(self, configurator, inputs):
+        inputs("0", "600")
+        configurator._configure_hdmi_cec_device_on_time()
+        assert configurator.hdmi_cec_device_on_time == "600"
+
+    def test_alarmmonitor_settings(self, configurator, inputs):
+        inputs("600", "")
+        configurator._configure_alarmmonitor()
+        assert configurator.hdmi_cec_device_on_time == "600"
+        assert configurator.run_user == getpass.getuser()
+
+    def test_blaulichtsms_account_repeats_until_login_succeeds(
+        self, configurator, inputs, monkeypatch, capsys
+    ):
+        inputs("111111", "wrong", "123456", "monitor", "yes")
+        monkeypatch.setattr(configure, "getpass", lambda prompt: "secret")
+        with patch.object(
+            configurator, "_are_valid_blaulichtsms_credentials", side_effect=[False, True]
+        ):
+            configurator._configure_blaulichtsms_account()
+        assert configurator.blaulichtsms_customer_id == "123456"
+        assert configurator.blaulichtsms_username == "monitor"
+        assert configurator.blaulichtsms_password == "secret"
+        assert configurator.blaulichtsms_show_infos is True
+        assert "Unable to connect" in capsys.readouterr().out
+
+    def test_gmail_repeats_until_login_succeeds(self, configurator, inputs, monkeypatch, capsys):
+        inputs("y", "a@example.com", "b@example.com", "to@example.com", "y", "n", "y")
+        monkeypatch.setattr(configure, "getpass", lambda prompt: "secret")
+        with patch.object(configurator, "_are_valid_gmail_credentials", side_effect=[False, True]):
+            configurator._configure_gmail()
+        assert configurator.gmail_username == "b@example.com"
+        assert configurator.gmail_password == "secret"
+        assert configurator.recipients == ["to@example.com"]
+        assert configurator.send_errors is True
+        assert configurator.send_starts is False
+        assert configurator.send_log is True
+        assert "Unable to connect to Gmail" in capsys.readouterr().out
+
+    def test_no_gmail(self, configurator, inputs):
+        inputs("no")
+        configurator._configure_gmail()
+        assert configurator.gmail_username == ""
+        assert configurator.send_errors is False
+
+
+class TestCredentials:
+    @pytest.mark.parametrize(("session", "expected"), [("abc", True), (None, False)])
+    def test_blaulichtsms(self, configurator, session, expected):
+        configurator.blaulichtsms_customer_id = "123456"
+        with patch.object(configure, "BlaulichtSmsController") as controller_class:
+            controller_class.return_value.get_session.return_value = session
+            assert configurator._are_valid_blaulichtsms_credentials() is expected
+        controller_class.assert_called_once_with("123456", "", "")
+
+    @pytest.mark.parametrize(("connection", "expected"), [(object(), True), (None, False)])
+    def test_gmail(self, configurator, connection, expected):
+        configurator.gmail_username = "a@example.com"
+        with patch.object(configure, "MailSender") as sender_class:
+            sender_class.return_value.get_connection.return_value = connection
+            assert configurator._are_valid_gmail_credentials() is expected
+        sender_class.assert_called_once_with("smtp.gmail.com", "465", "a@example.com", "")
+
 
 class TestWrite:
     @pytest.fixture
@@ -188,3 +257,18 @@ def test_configure_reports_interrupt(configurator, capsys):
     ):
         configurator.configure()
     assert "interrupted" in capsys.readouterr().err
+
+
+def test_configure_runs_all_steps_and_writes(configurator, capsys):
+    with (
+        patch.object(configurator, "_configure_blaulichtsms_account") as account,
+        patch.object(configurator, "_configure_alarmmonitor") as alarmmonitor,
+        patch.object(configurator, "_configure_gmail") as gmail,
+        patch.object(configurator, "_write_config_ini") as config_ini,
+        patch.object(configurator, "_write_send_log") as send_log,
+        patch.object(configurator, "_write_systemd_service") as service,
+    ):
+        configurator.configure()
+    for step in (account, alarmmonitor, gmail, config_ini, send_log, service):
+        step.assert_called_once_with()
+    assert "Configuration successful" in capsys.readouterr().out

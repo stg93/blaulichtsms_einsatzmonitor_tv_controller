@@ -8,6 +8,7 @@ Folgende Features sind enthalten:
 - Anzeigen des blaulichtSMS Einsatzmonitor Dashboards im Chromium Kiosk Modus auf einem HDMI CEC fähigen Gerät
 - Einschalten des HDMI CEC Gerätes beim Eintreffen eines neuen Alarms oder wahlweise auch bei neuen Informationen
   und Ausschalten des Gerätes nach einer vorgegebenen Zeit
+- Automatischer Neustart von Chromium, wenn der Browser oder die Seite des Einsatzmonitors abstürzt
 - Senden des Logs eines Tages per Mail
 - Senden einer Mail beim Auftreten eines Fehlers bzw. bei dessen Behebung
 
@@ -30,6 +31,7 @@ Folgende Bibliotheken werden benötigt:
   - cec-utils
   - chromium-browser bzw. chromium (je nach Distribution)
   - python3-requests
+  - python3-websocket
   - python3-yaml
 - Optional, nur für `cec_mode = 2`:
   - [python-cec](https://github.com/trainman419/python-cec) via pip
@@ -41,7 +43,7 @@ Es wird nicht benötigt.
 Das `INSTALL` Script installiert fehlende Abhängigkeiten automatisch. Manuell:
 
 ```bash
-sudo apt install cec-utils chromium-browser python3-requests python3-yaml
+sudo apt install cec-utils chromium-browser python3-requests python3-websocket python3-yaml
 # nur für cec_mode = 2
 sudo apt install libcec-dev build-essential python3-dev
 sudo pip3 install cec  # ggf. mit --break-system-packages
@@ -132,6 +134,29 @@ Die Applikation kann auch unabhängig von Systemd verwendet werden. Zum eigenst�
 ```bash
 python3 main.py
 ```
+
+## Einsatzmonitor URL
+
+Standardmäßig wird der Einsatzmonitor in Version 4 (`https://v4.dashboard.prod.blaulichtsms.net`) angezeigt.
+Ändert sich die Adresse, kann sie in der `config.ini` angepasst werden:
+
+```ini
+[blaulichtSMS Einsatzmonitor]
+dashboard_url = https://v4.dashboard.prod.blaulichtsms.net
+```
+
+Die Anmeldung erfolgt immer mit den Login Daten aus der `config.ini`. Ein Login Link aus der blaulichtSMS Plattform
+ist nicht geeignet, da er nur einmal eingelöst werden kann.
+
+## Überwachung des Browsers
+
+Bei jeder Abfrage der Alarme (`polling_interval`) wird geprüft, ob Chromium läuft und ob die Seite noch reagiert.
+Antwortet die Seite dreimal hintereinander nicht, wird Chromium mit einer neuen Anmeldung neu gestartet.
+Ist `send_errors` aktiviert, wird darüber eine Mail gesendet.
+
+Die Prüfung verwendet die DevTools Schnittstelle von Chromium, die nur lokal am Gerät erreichbar ist.
+Chromium verwendet dafür ein eigenes Profil in `~/.config/alarmmonitor-chromium`.
+Fehlt _python3-websocket_, wird nur geprüft, ob Chromium läuft.
 
 ## Log
 

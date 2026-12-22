@@ -66,7 +66,7 @@ echo ""
 
 echo "Checking python dependencies..."
 # python module:apt package:pip package
-requiredPythonDependencies=( "requests:python3-requests:requests" "yaml:python3-yaml:pyyaml" )
+requiredPythonDependencies=( "requests:python3-requests:requests" "yaml:python3-yaml:pyyaml" "websocket:python3-websocket:websocket-client" )
 failedPythonDependencies=()
 
 for elem in "${requiredPythonDependencies[@]}"

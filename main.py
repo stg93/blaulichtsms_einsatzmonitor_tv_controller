@@ -8,7 +8,7 @@ import yaml
 from alarmmonitor import AlarmMonitor
 from alarmmonitormailsender import AlarmMonitorMailSender
 from blaulichtsmscontroller import BlaulichtSmsController
-from chromiumbrowsercontroller import ChromiumBrowserController
+from chromiumbrowsercontroller import DEFAULT_DASHBOARD_URL, ChromiumBrowserController
 from hdmiceccontroller import (
     AbstractCecController,
     CecLogging,
@@ -108,6 +108,10 @@ def main() -> None:
     send_errors = config.getboolean("Alarmmonitor", "send_errors")
     send_starts = config.getboolean("Alarmmonitor", "send_starts")
     show_infos = config.getboolean("blaulichtSMS Einsatzmonitor", "show_infos")
+    dashboard_url = (
+        config.get("blaulichtSMS Einsatzmonitor", "dashboard_url", fallback="")
+        or DEFAULT_DASHBOARD_URL
+    )
 
     blaulichtsms_controller = BlaulichtSmsController(
         config["blaulichtSMS Einsatzmonitor"]["customer_id"],
@@ -118,7 +122,9 @@ def main() -> None:
     )
     mail_sender = AlarmMonitorMailSender()
     hdmi_cec_controller = get_cec_controller(config, send_errors, mail_sender)
-    browser_controller = ChromiumBrowserController(blaulichtsms_controller.get_session())
+    browser_controller = ChromiumBrowserController(
+        blaulichtsms_controller.get_session(), dashboard_url
+    )
     alarm_monitor = AlarmMonitor(
         polling_interval,
         send_errors,
